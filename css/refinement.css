@@ -230,6 +230,14 @@ button, .btn, .nav-btn, .chip-btn, .doc-card, .news-item, .combo-list li,
 .viewer-group:first-child { flex-shrink: 1; }
 #viewer-county { min-width: 0; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .viewer-preview-tag { margin-left: auto; flex-shrink: 0; }
+/* Laptops: give the county name the room its label and the gaps would take. */
+@media (max-width: 1400px) {
+  .viewer-row { column-gap: 10px; }
+  .viewer-row:first-child .viewer-group:first-child { column-gap: 4px; }
+  .viewer-row:first-child .viewer-group:first-child .viewer-label { display: none; }
+  .viewer-preview-tag { padding-inline: 8px; }
+  .viewer-row:first-child .viewer-seg button { padding: 0 8px; }
+}
 @media (max-width: 1180px) { .viewer-row { flex-wrap: wrap; row-gap: 8px; } }
 @media (max-width: 900px) { .viewer-row { column-gap: 14px; } }
 /* Status is the toolbar's last line, so it never covers the map or the legend. */
@@ -317,12 +325,21 @@ body[data-page="about"] .contact-card { max-width: 760px; margin-inline: auto; }
 .viewer-check { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; font-weight: 600; color: var(--ink); cursor: pointer; }
 .viewer-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--navy-800); }
 .viewer-range { width: 110px; margin: 0; accent-color: var(--navy-800); cursor: pointer; }
-.legend-bg { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); max-width: 230px; line-height: 1.4; color: var(--ink-2); }
+.legend-bg { margin: 8px 0 0; padding-top: 10px; border-top: 1px solid var(--line); max-width: 230px; line-height: 1.4; color: var(--ink-2); }
+.viewer-note { display: none; margin: 8px 0 0; font-size: .8125rem; line-height: 1.4; color: var(--ink-2); }
 /* Over a background the legend keeps only the water and the background note. */
 .bg-on .map-legend :is(h3, ul) { display: none; }
 .bg-on .legend-water { margin-top: 0; padding-top: 0; border-top: 0; }
 .bg-on .legend-water[hidden] + .legend-bg { margin-top: 0; padding-top: 0; border-top: 0; }
 .bg-dark .state-label { color: #fff; text-shadow: 0 0 4px rgba(12,28,53,.9); }
+.bg-on:not(.bg-dark) .state-label { display: none; } /* the topo map prints its own */
+.tiles-wide { filter: brightness(1.18); } /* NASA's daily photo is about this much darker than Sentinel-2 */
+/* Over a picture, the county being checked ignores the mouse. */
+#map path.is-still { pointer-events: none; }
+/* Shown only when a picture takes more than a moment, so it does not blink while moving around. */
+.map-busy { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 10px; padding: 6px 14px; border-radius: 999px;
+  background: rgba(12,28,53,.86); color: #fff; font-size: .8125rem; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.is-loading .map-busy { opacity: 1; transition-delay: .5s; }
 /* Zoomed inside a county: counties ignore the mouse, and preview pixels show as
    squares instead of a blur that could pass for a real pond edge. */
 #map.is-inside path.leaflet-interactive { pointer-events: none; }
@@ -330,13 +347,18 @@ body[data-page="about"] .contact-card { max-width: 760px; margin-inline: auto; }
 .leaflet-container .leaflet-control-attribution:empty { display: none; }
 /* The map rests between whole zoom levels, which leaves hairline gaps between
    tiles. Let neighbours overlap by half a pixel. */
-#map img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
+#map img.leaflet-tile { mix-blend-mode: normal; }
+#map .leaflet-layer:not(.tiles-rough) img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; }
 @media (max-width: 900px) { .viewer-row-bg .viewer-seg button { padding: 0 8px; } }
 /* Phones: the toolbar sits above the map instead of covering it. */
 @media (max-width: 780px) {
   .dl-map-wrap { height: auto; display: flex; flex-direction: column; }
   #map { position: relative; inset: auto; height: 320px; }
-  .viewer-bar { position: static; order: -1; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+  .viewer-bar { position: relative; left: 0; top: 0; order: -1; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
   .map-tools { top: auto; bottom: 154px; }
-  .bg-on .map-legend { bottom: 24px; }
+  .bg-on .map-legend { bottom: 44px; } /* clear of a two-line credit */
+  /* The map is small here, so the note moves from the legend to the toolbar. */
+  .legend-bg, .bg-on .legend-water[hidden] + .legend-bg { display: none; }
+  .bg-on .map-legend:has(.legend-water[hidden]) { display: none; }
+  .viewer-note:not([hidden]) { display: block; }
 }

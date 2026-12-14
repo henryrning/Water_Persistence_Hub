@@ -54,21 +54,23 @@ window.HUB = {
 
   // Background maps under the water layer (Download page, results viewer). Add an
   // entry and it appears in the toolbar. `zooms` is the range the service has tiles
-  // for; `dark` draws county lines in white; `byDate` takes its dates and tiles
-  // from js/imagery.js instead of a fixed address.
+  // for, `wide` the range in which they cover the whole region without gaps; `north`
+  // is the latitude where sharp tiles turn blank; `text` marks a map with lettering;
+  // `dark` draws county lines in white; `byDate` takes its dates and tiles from
+  // js/imagery.js instead of a fixed address.
   backgrounds: [
     { id: "none", label: "None" },
-    { id: "aerial", label: "Aerial photo", dark: true, zooms: [0, 16],
+    { id: "aerial", label: "Aerial photo", dark: true, zooms: [0, 16], wide: [0, 8], north: 49,
       url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
       credit: "Aerial photo: USDA, USGS The National Map",
-      note: "Aerial photo taken before 2025. It shows field edges and low spots, not this season’s water." },
-    { id: "satellite", label: "Satellite", dark: true, zooms: [9, 14], byDate: true,
-      credit: "Copernicus Sentinel data {year}, via Microsoft Planetary Computer",
-      note: "Sentinel-2 photo from the date shown, 10 m detail." },
-    { id: "topo", label: "Topo map", zooms: [0, 16],
+      note: "Photo from before 2025: field edges and low spots, not this season’s water." },
+    { id: "satellite", label: "Satellite", dark: true, zooms: [9, 14], wide: [0, 9], byDate: true,
+      credit: "Copernicus Sentinel data {year}, via Microsoft Planetary Computer · NASA GIBS",
+      note: "Sentinel-2 photo, 10 m detail. Blurry parts: NASA’s coarser photo, same day." },
+    { id: "topo", label: "Topo map", zooms: [0, 16], wide: [0, 15], text: true,
       url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
       credit: "Map: USGS The National Map",
-      note: "Mapped lakes, marshes and roads. Helps tell a lake from a wet field." }
+      note: "Mapped lakes and marshes: helps tell a lake from a wet field." }
   ],
 
   // Version Update Notices — reverse chronological. The landing page "What's new"

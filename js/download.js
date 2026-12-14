@@ -98,20 +98,29 @@
   const layerByFips = new Map();
   // The plain canvas until a county is picked, then the choice in the toolbar.
   const background = () => HUB.backgrounds.find(b => sel.counties.size && b.id === viewer.bg) || HUB.backgrounds[0];
+  // What is on the map right now. It trails background() while a picture loads.
+  let shown = HUB.backgrounds[0];
   const styleFor = p => {
-    const on = sel.counties.has(p.fips), bg = background(), plain = bg.id === "none";
-    const veil = plain ? 1 : 0.4; // over a background, other counties are only dimmed
-    if (!p.years.length) return { color: "#cfd5de", weight: 0.8, fillColor: "url(#hatch)", fillOpacity: veil };
+    const on = sel.counties.has(p.fips);
     // Every selected county gets the same outline and light fill, so several
     // previews can sit side by side; the one in the toolbar is outlined heavier.
-    if (on) {
-      const current = sel.counties.size > 1 && p.fips === currentViewerFips();
-      return { color: bg.dark ? "#fff" : "#13294b", weight: current ? 3.5 : 2, fillColor: "#13294b", fillOpacity: !plain ? 0 : hasPreview(p.fips) ? 0.06 : 0.14 };
-    }
-    return { color: "#7eb6e8", weight: 0.9, fillColor: "#cfe2f7", fillOpacity: veil };
+    const weight = !on ? 0.9 : sel.counties.size > 1 && p.fips === currentViewerFips() ? 3.5 : 2;
+    // Over a picture, lines only. A tint on the other counties reads as "this part is not shown".
+    if (shown.id !== "none") return { color: shown.dark ? "#fff" : "#13294b", weight, opacity: on ? 1 : 0.5, fillOpacity: 0 };
+    if (!p.years.length) return { color: "#cfd5de", weight: 0.8, opacity: 1, fillColor: "url(#hatch)", fillOpacity: 1 };
+    if (on) return { color: "#13294b", weight, opacity: 1, fillColor: "#13294b", fillOpacity: hasPreview(p.fips) ? 0.06 : 0.14 };
+    return { color: "#7eb6e8", weight, opacity: 1, fillColor: "#cfe2f7", fillOpacity: 1 };
   };
+  function styleCounties() {
+    layer.setStyle(f => styleFor(f.properties));
+    // Over a picture the county being checked ignores the mouse: no label in the
+    // way, and a click or double click cannot drop it.
+    layerByFips.forEach((l, fips) => l.getElement()?.classList.toggle("is-still", shown.id !== "none" && sel.counties.has(fips)));
+  }
   if (window.L) {
-  map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 16 });
+  // Counties are drawn one view-width past every edge, so zooming out does not show a cut-off map.
+  map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 16, renderer: L.svg({ padding: 1 }) });
+  const zoomBy = smoothZoom(map);
   L.control.attribution({ prefix: false }).addTo(map); // credits the background in use
   layer = L.geoJSON(COUNTIES, {
     style: f => styleFor(f.properties),
@@ -120,13 +129,18 @@
       layerByFips.set(p.fips, lyr);
       const status = p.years.length ? "2025 available" : "Not yet available";
       lyr.bindTooltip(`<strong>${p.name} County, ${p.state}</strong><span>${status}</span>`, { className: "county-tip", sticky: true, direction: "top", offset: [0, -8] });
-      lyr.on("mouseover", () => { if (p.years.length) lyr.setStyle({ color: "#ff5f05", weight: 2.5 }); lyr.bringToFront(); });
+      lyr.on("mouseover", () => { if (p.years.length) lyr.setStyle({ color: "#ff5f05", weight: 2.5, opacity: 1 }); lyr.bringToFront(); });
       lyr.on("mouseout", () => lyr.setStyle(styleFor(p)));
-      lyr.on("click", () => {
+      let removal;
+      lyr.on("click", e => {
+        if (e.originalEvent.detail > 1) return; // second half of a double click, which zooms
         if (!p.years.length) { toast(`${p.name} County, ${p.state} is not published yet.`); return; }
-        toggleCounty(p.fips);
         document.getElementById("map-hint").hidden = true;
+        // Removing waits a moment, in case this is the first half of a double click.
+        if (sel.counties.has(p.fips)) removal = setTimeout(() => { if (sel.counties.has(p.fips)) toggleCounty(p.fips); }, 300);
+        else toggleCounty(p.fips);
       });
+      lyr.on("dblclick", () => clearTimeout(removal));
     }
   }).addTo(map);
   fullBounds = layer.getBounds();
@@ -137,22 +151,21 @@
   svg.insertAdjacentHTML("afterbegin", `<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
     <rect width="6" height="6" fill="#f3f4f6"/><rect width="3" height="6" fill="#e6e9ee"/></pattern></defs>`);
   // Leaflet writes fillColor straight into the fill attribute, so re-apply once the pattern exists.
-  layer.setStyle(f => styleFor(f.properties));
+  styleCounties();
 
   // State labels
   [["NORTH DAKOTA", [47.45, -100.4]], ["SOUTH DAKOTA", [44.4, -100.3]]].forEach(([t, ll]) =>
     L.marker(ll, { interactive: false, icon: L.divIcon({ className: "", html: `<div class="state-label" style="transform:translate(-50%,-50%)">${t}</div>` }) }).addTo(map));
 
   map.on("zoomend", () => {
-    if (viewedFips) renderStatus();
     const el = map.getContainer(), inside = map.getZoom() > PICK_ZOOM;
     if (inside === el.classList.contains("is-inside")) return;
     el.classList.toggle("is-inside", inside);
-    layer.eachLayer(l => l.closeTooltip()); layer.setStyle(f => styleFor(f.properties));
+    layer.eachLayer(l => l.closeTooltip()); styleCounties();
   });
 
-  document.getElementById("zoom-in").onclick = () => map.zoomIn();
-  document.getElementById("zoom-out").onclick = () => map.zoomOut();
+  document.getElementById("zoom-in").onclick = () => zoomBy(1);
+  document.getElementById("zoom-out").onclick = () => zoomBy(-1);
   document.getElementById("zoom-fit").onclick = () => {
     const f = currentViewerFips();
     f ? focusCounty(f) : map.fitBounds(fullBounds, { padding: [30, 30] });
@@ -190,16 +203,27 @@
   // ‹ › stepper and the minimap zoom to one. Padding keeps neighbours in view,
   // clears the toolbar (taller when it wraps) and the minimap on the right.
   let viewedFips = null;
+  const legendCard = document.querySelector(".map-legend");
   function fitTo(bounds, pad) {
     const over = getComputedStyle(viewerBar).position === "absolute"; // on phones it sits above the map
-    const top = (over ? viewerBar.offsetHeight : 0) + 32, right = miniCard.hidden ? 24 : miniCard.offsetWidth + 32;
-    map.fitBounds(bounds.pad(over ? pad : pad / 3), { paddingTopLeft: [24, top], paddingBottomRight: [right, 24], maxZoom: 11 });
+    const top = (over ? viewerBar.offsetHeight : 0) + 32, right = miniCard.offsetWidth ? miniCard.offsetWidth + 32 : 24;
+    const area = bounds.pad(over ? pad : pad / 3);
+    const ways = [{ paddingTopLeft: [24, top], paddingBottomRight: [right, 24] }];
+    // While checking, the legend must not hide part of the county: fit beside it or
+    // above it, whichever leaves the county larger.
+    if (over && background().id !== "none") ways.splice(0, 1,
+      { paddingTopLeft: [legendCard.offsetWidth + 32, top], paddingBottomRight: [right, 24] },
+      { paddingTopLeft: [24, top], paddingBottomRight: [right, legendCard.offsetHeight + 32] });
+    const zoomFor = w => map.getBoundsZoom(area, false, L.point(w.paddingTopLeft).add(w.paddingBottomRight));
+    map.fitBounds(area, { ...ways.reduce((a, b) => zoomFor(b) > zoomFor(a) ? b : a), maxZoom: 11 });
   }
-  function focusCounty(fips) { const lyr = layerByFips.get(fips); if (lyr) fitTo(lyr.getBounds(), 0.6); }
+  // While checking against a picture the county fills the map; otherwise its neighbours stay in view.
+  const roomAround = () => background().id === "none" ? 0.6 : 0.05;
+  function focusCounty(fips) { const lyr = layerByFips.get(fips); if (lyr) fitTo(lyr.getBounds(), roomAround()); }
   function fitSelection() {
     const b = L.latLngBounds([]);
     sel.counties.forEach(f => { const l = layerByFips.get(f); if (l) b.extend(l.getBounds()); });
-    if (b.isValid()) fitTo(b, sel.counties.size === 1 ? 0.6 : 0.25);
+    if (b.isValid()) fitTo(b, sel.counties.size === 1 ? roomAround() : 0.25);
   }
 
   // Corner minimap (sketch, part 3): the selected counties plus a ring of
@@ -214,9 +238,15 @@
     return p.years.length ? { color: "#9cc4ea", weight: 0.5, fillColor: "#dbeaf8", fillOpacity: 1 }
                           : { color: "#d5dae2", weight: 0.5, fillColor: "#f1f3f6", fillOpacity: 1 };
   };
+  function frameMini() {
+    const main = map.getBounds(), small = mini.getBounds();
+    const fits = main.getEast() - main.getWest() < small.getEast() - small.getWest() && main.getNorth() - main.getSouth() < small.getNorth() - small.getSouth();
+    miniFrame.setBounds(main);
+    miniFrame.setStyle({ opacity: fits ? 1 : 0 }); // larger than the minimap, only a stray line of it would show
+  }
   function renderMini(show) {
     miniCard.hidden = !show || !map;
-    if (miniCard.hidden) return;
+    if (!miniCard.offsetWidth) return; // also on phones, where the stylesheet leaves it out
     if (!mini) {
       mini = L.map("mini-map", { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false,
         scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0.1 });
@@ -234,14 +264,14 @@
         }
       }).addTo(mini);
       miniFrame = L.rectangle(map.getBounds(), { color: "#ff5f05", weight: 1.5, fill: false, interactive: false, dashArray: "3 3" }).addTo(mini);
-      map.on("move", () => miniFrame.setBounds(map.getBounds()));
+      map.on("move", () => { if (miniCard.offsetWidth) frameMini(); });
     }
     mini.invalidateSize();
     const b = L.latLngBounds([]);
     sel.counties.forEach(f => { const l = layerByFips.get(f); if (l) b.extend(l.getBounds()); });
     mini.fitBounds(b.pad(0.8), { padding: [4, 4] });
     miniLayer.setStyle(f => miniStyle(f.properties));
-    miniFrame.setBounds(map.getBounds());
+    frameMini();
   }
 
   function renderViewer() {
@@ -264,7 +294,9 @@
     renderMini(true);
     if (map && sig !== selKey) {
       selKey = sig;
-      if (startAt) map.setView(startAt.slice(0, 2), startAt[2], { animate: false }); else fitSelection();
+      if (startAt) map.setView(startAt.slice(0, 2), startAt[2], { animate: false });
+      else if (background().id === "none") fitSelection();
+      else focusCounty(c.fips); // checking goes county by county
       startAt = null;
     }
     else if (map && moved) focusCounty(c.fips);
@@ -283,10 +315,18 @@
     // Overlays: add what the selection needs, drop what it no longer does.
     const want = new Map();
     if (map) list.forEach(x => { const pv = previewFor(x.fips, viewer.year); if (pv) want.set(`${x.fips}_${viewer.year}_${viewer.threshold}`, pv); });
-    overlays.forEach((o, k) => { if (!want.has(k)) { map.removeLayer(o); overlays.delete(k); } });
+    const replaced = new Map(); // county -> the layer that stays until its new one has loaded, so water does not blink
+    overlays.forEach((o, k) => {
+      if (want.has(k)) return;
+      const fips = k.split("_")[0];
+      overlays.delete(k);
+      if ([...want.keys()].some(w => w.startsWith(fips) && !overlays.has(w))) replaced.set(fips, o); else map.removeLayer(o);
+    });
     want.forEach((pv, k) => {
       if (overlays.has(k)) return;
       const o = L.imageOverlay(pv.src(viewer.threshold), pv.bounds, { interactive: false, className: "water-layer" });
+      const old = replaced.get(k.split("_")[0]);
+      if (old) o.once("load error", () => map.removeLayer(old));
       o.on("error", () => { failed.add(k); renderStatus(); });
       overlays.set(k, o.addTo(map));
     });
@@ -297,7 +337,7 @@
     }
     renderBackground();
     renderStatus();
-    layer.setStyle(f => styleFor(f.properties));
+    styleCounties();
   }
   // Names the selected counties that have no preview for the year shown, and
   // says when a background could not be shown.
@@ -311,8 +351,7 @@
         : missing.length === 1 ? `${missing[0].name} County` : missing.map(c => c.name).join(", ") + " counties";
       text = `Preview not available yet for ${who}, ${viewer.year}. Your download will still include the full data.`;
     }
-    const tooFar = bgLayer && Math.round(map.getZoom()) < bgLayer.options.minZoom;
-    text = [text, bgProblem || (tooFar ? "Zoom in to see the satellite photo." : "")].filter(Boolean).join(" ");
+    text = [text, bgProblem].filter(Boolean).join(" ");
     imageStatus.hidden = !text;
     if (imageStatus.textContent !== text) imageStatus.textContent = text; // announce changes only
   }
@@ -324,34 +363,81 @@
   const bgButtons = document.getElementById("viewer-bg");
   const daySelect = document.getElementById("viewer-day");
   const waterOn = document.getElementById("water-on"), waterRange = document.getElementById("water-opacity");
-  const legendBg = document.getElementById("legend-bg");
+  const notes = [document.getElementById("legend-bg"), document.getElementById("viewer-note")]; // in the legend, or on phones in the toolbar
   bgButtons.innerHTML = HUB.backgrounds.map(b => `<button type="button" data-bg="${b.id}">${b.label}</button>`).join("");
   waterRange.value = viewer.opacity * 100;
 
-  let bgLayer = null, bgKey = "none", bgProblem = "";
   const daysAt = new Map(); // `${fips}_${year}` -> days with a usable satellite photo
+  const photoOf = new Map(); // day -> tile address, so going back to a date is immediate
+  let bgKey = "none", bgProblem = ""; // what was last asked for, and why it is not there
+  let layers = [], leaving = [], drawnKey = "none"; // the tile layers in use, and the ones they replace
   const placeKey = () => `${currentViewerFips()}_${viewer.year}`;
   const wantedKey = bg => bg.byDate ? `${bg.id} ${placeKey()} ${viewer.day}` : bg.id;
+  const setBusy = on => mapWrap.classList.toggle("is-loading", on);
+  const setWater = () => overlays.forEach(o => o.setOpacity(shown.id === "none" ? 1 : viewer.water ? viewer.opacity : 0));
 
-  function drawBackground(bg, url) {
-    if (bgLayer) map.removeLayer(bgLayer);
-    bgLayer = null;
-    if (!url) return;
-    let drawn = 0;
-    // One zoom further out than the service's first tiles is still fine (they are
-    // drawn at half size); beyond that it would take hundreds of them.
-    const [first, last] = bg.zooms;
-    bgLayer = L.tileLayer(url, { minZoom: Math.max(0, first - 1), minNativeZoom: first, maxNativeZoom: last, maxZoom: map.getMaxZoom(), attribution: bg.credit.replace("{year}", viewer.year) })
-      .on("tileload", () => { drawn += 1; })
-      .on("load", () => {
-        bgProblem = drawn ? "" : `The ${bg.label.toLowerCase()} background did not load. Click it again to retry, or pick another.`;
-        renderStatus();
-      })
-      .addTo(map);
+  // A rough picture that is already there when the view moves: coarse tiles, plus one
+  // row beyond each edge. A handful of them covers any zoom step, so zooming out or
+  // dragging does not uncover an empty border.
+  const RoughTiles = window.L && L.TileLayer.extend({
+    _getTiledPixelBounds(center) {
+      const view = L.TileLayer.prototype._getTiledPixelBounds.call(this, center), row = this.getTileSize();
+      return L.bounds(view.min.subtract(row), view.max.add(row));
+    }
+  });
+
+  // Makes county lines, water and legend match the background now on the map.
+  function show(bg) {
+    const plain = bg.id === "none";
+    shown = bg;
+    mapWrap.classList.toggle("bg-on", !plain); mapWrap.classList.toggle("bg-dark", !!bg.dark);
+    notes.forEach(el => { el.hidden = plain; el.textContent = bg.note || ""; });
+    setWater(); styleCounties();
   }
+  // A background is drawn from rough to sharp. The old one stays until the rough picture
+  // of the new one is complete, so changing map or date never flashes an empty canvas.
+  function drawBackground(bg, url, wideUrl) {
+    const key = url ? `${bg.id} ${url}` : "none";
+    if (key === drawnKey) return;
+    drawnKey = key;
+    leaving.push(...layers.splice(0));
+    const swap = next => { leaving.splice(0).forEach(l => map.removeLayer(l)); show(next); };
+    if (!url) { setBusy(false); swap(HUB.backgrounds[0]); return; }
+
+    // `first - 0.5` matches how Leaflet rounds zoom levels. With a whole number it drops
+    // the tiles whenever the map rests between two levels.
+    const options = ([first, last], more) => ({ minZoom: first - 0.5, minNativeZoom: first, maxNativeZoom: last, maxZoom: map.getMaxZoom(), ...more });
+    const coarser = bg.text ? 1 : 3; // levels; a photo can be very rough, but blown-up lettering is worse than a gap
+    const rough = new RoughTiles(wideUrl || url, options(bg.wide.map(z => z + coarser), { minZoom: 0, tileSize: 256 * 2 ** coarser, zoomOffset: -coarser, className: wideUrl ? "tiles-rough tiles-wide" : "tiles-rough" }));
+    const sharp = L.tileLayer(url, options(bg.zooms, { attribution: bg.credit.replace("{year}", viewer.year), bounds: bg.north && [[-85, -180], [bg.north, 180]] }));
+    // The satellite's sharp photo is a strip. Around it, and zoomed far out, the wide photo shows at its own full detail.
+    layers = wideUrl ? [rough, L.tileLayer(wideUrl, options(bg.wide, { className: "tiles-wide" })), sharp] : [rough, sharp];
+
+    const current = () => layers.includes(sharp);
+    layers.forEach(l => l.on("loading load", () => { if (current()) setBusy(layers.some(x => x.isLoading())); }));
+    // "load" means downloaded; Leaflet then takes 200 ms to fade tiles in.
+    rough.once("load", () => setTimeout(() => { if (current()) swap(bg); }, 250));
+    let drawn = 0;
+    sharp.on("tileload", () => { drawn += 1; });
+    sharp.on("load", () => {
+      if (!current()) return;
+      bgProblem = drawn ? "" : bg.byDate ? "No sharp satellite photo came up here. Click “Satellite” again to retry, or pick another date."
+        : `The ${bg.label.toLowerCase()} background did not load. Click it again to retry, or pick another.`;
+      if (!drawn) { drawnKey = ""; photoOf.delete(viewer.day); }
+      renderStatus();
+    });
+    // The service has blank paper north of the border: cut it off, the rough picture shows instead.
+    if (bg.north) sharp.on("tileloadstart", ({ tile, coords }) => {
+      const blank = map.project([bg.north, 0], coords.z).y / sharp.getTileSize().y - coords.y;
+      if (blank > 0) tile.style.clipPath = `inset(${blank * 100}% 0 0)`;
+    });
+    layers.forEach(l => l.addTo(map));
+  }
+
   // Finding a photo takes a second or two. If the reviewer has moved on to another
   // county, date or background by then, the late answer is dropped.
   const satellite = createLatestTask(({ phase, value }) => {
+    setBusy(phase === "busy");
     if (phase === "busy" && !daysAt.has(placeKey())) { daySelect.innerHTML = "<option>Loading…</option>"; daySelect.disabled = true; }
     if (phase === "error") {
       if (!daysAt.has(placeKey())) daySelect.innerHTML = "<option>—</option>";
@@ -364,29 +450,28 @@
     viewer.day = value.day; bgKey = wantedKey(bg);
     daySelect.disabled = !days.length;
     daySelect.innerHTML = days.map(d => `<option value="${d.day}" ${d.day === value.day ? "selected" : ""}>${HUB.formatDate(d.day).split(",")[0]} · ${d.cloud}% cloud</option>`).join("") || "<option>None</option>";
-    drawBackground(bg, value.url);
+    drawBackground(bg, value.url, value.day && Imagery.wideTiles(value.day));
     if (!days.length) bgProblem = `No satellite photo of this county is clear enough in the ${viewer.year} planting window.`;
     renderStatus(); writeUrl();
   });
   function renderBackground() {
-    const bg = background(), plain = bg.id === "none";
+    const bg = background();
     bgButtons.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.bg === bg.id));
     document.getElementById("viewer-day-group").hidden = !bg.byDate;
-    document.getElementById("viewer-water-group").hidden = plain;
-    mapWrap.classList.toggle("bg-on", !plain); mapWrap.classList.toggle("bg-dark", !!bg.dark);
-    legendBg.hidden = plain; legendBg.textContent = bg.note || "";
-    overlays.forEach(o => o.setOpacity(plain ? 1 : viewer.water ? viewer.opacity : 0));
+    document.getElementById("viewer-water-group").hidden = bg.id === "none";
+    setWater();
     if (!map || bgKey === wantedKey(bg)) return;
     bgKey = wantedKey(bg); bgProblem = "";
     satellite.cancel();
     if (!bg.byDate) { drawBackground(bg, bg.url); return; }
-    const place = placeKey(), b = layerByFips.get(currentViewerFips()).getBounds();
+    const place = placeKey(), county = layerByFips.get(currentViewerFips()).feature.geometry;
     const [from, to] = HUB.windows.find(w => w.id === "default").iso.map(d => `${viewer.year}-${d}`);
     satellite.run(async signal => {
-      if (!daysAt.has(place)) daysAt.set(place, await Imagery.findDays([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], from, to, signal));
+      if (!daysAt.has(place)) daysAt.set(place, await Imagery.findDays(county, from, to, signal));
       const days = daysAt.get(place);
       const day = days.some(d => d.day === viewer.day) ? viewer.day : Imagery.bestDay(days, from, to);
-      return { day, url: day && await Imagery.dayTiles(day, signal) };
+      if (day && !photoOf.has(day)) photoOf.set(day, await Imagery.dayTiles(day, signal));
+      return { day, url: photoOf.get(day) };
     });
   }
   bgButtons.addEventListener("click", e => {
@@ -715,5 +800,8 @@
     if (!startAt) setTimeout(() => document.getElementById("zoom-fit")?.click(), 50);
   }
   render();
-  if (map) map.on("moveend", () => { if (background().id !== "none") writeUrl(); });
+  if (map) {
+    map.on("moveend", () => { if (background().id !== "none") writeUrl(); });
+    map.on("resize", () => renderMini(sel.counties.size > 0));
+  }
 })();

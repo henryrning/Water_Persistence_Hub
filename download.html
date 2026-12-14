@@ -134,7 +134,9 @@
           <input class="viewer-range" type="range" id="water-opacity" min="10" max="100" step="5" aria-label="Water layer opacity">
         </div>
       </div>
+      <p class="viewer-note" id="viewer-note" hidden></p>
       <p class="viewer-status" id="map-image-status" role="status" hidden></p>
+      <div class="map-busy" aria-hidden="true">Loading picture…</div>
     </div>
 
     <div class="map-card map-tools">
@@ -195,6 +197,7 @@
 <script src="js/site.js"></script>
 <script src="js/latest-task.js"></script>
 <script src="js/imagery.js"></script>
+<script src="js/wheel-zoom.js"></script>
 <script src="js/download.js"></script>
 </body>
 </html>

@@ -45,7 +45,7 @@ development plan. Open `index.html` in a browser; no server or build step needed
 - `js/site.js` — header, beta bar, footer, demo session, modal + clipboard helpers (→ Django `base.html`).
 - `js/content.js` — facts, cutoffs, notices, domains. In Django these become
   database records editable by the project team (DOC-10, NFR-09).
-- `js/download.js`, `js/admin.js`, `js/docs.js`, `js/forms.js`, `js/account.js` — page logic; `js/latest-task.js` — cancellable job runner; `js/imagery.js` — dates and tiles for the satellite background.
+- `js/download.js`, `js/admin.js`, `js/docs.js`, `js/forms.js`, `js/account.js` — page logic; `js/latest-task.js` — cancellable job runner; `js/imagery.js` — dates and tiles for the satellite background; `js/wheel-zoom.js` — wheel, trackpad and button zoom for the map.
 - `tools/check-refinement.cjs`, `tools/refinement.test.cjs` — structural checks and logic tests (`node tools/check-refinement.cjs && node --test tools/refinement.test.cjs`).
 - `review/` — pre-refactor backup and the Codex audit; `REFINEMENT.md` — what was kept and reverted.
 - `assets/` — Leaflet (self-hosted), county outlines, Ramsey previews.

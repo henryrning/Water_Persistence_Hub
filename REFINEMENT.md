@@ -224,3 +224,33 @@ opens on the same spot. "None" is the default and the county picker is unchanged
 Verification: 11/11 tests; 25 scripted browser checks (switching, stray clicks, links, services down); screenshots at
 six sizes; picker, Home, Data formats, About and Admin pixel-identical to the previous commit. Not done: Safari,
 Firefox, screen reader.
+
+2026-12-14 — Background maps: smoother zooming, no more half-shown pictures (Henry's feedback). What was wrong, and what
+changed on the Download map:
+
+- **The satellite photo vanished on the first click of "−"**, without a message. Leaflet rounds zoom levels in one place
+  and not in another; the limit now sits on a half step, and zoomed far out NASA's daily photo takes over.
+- **Parts of the map looked "not selected".** Other counties had a pale blue tint over the photo, and the empty canvas
+  showed wherever a tile was still loading. With a picture on, counties are now outlines only, and a rough version of the
+  picture always lies underneath. The old picture stays until the new one is ready.
+- **Some satellite days cover only part of a county.** Sentinel-2 photographs strips, and the page kept the date when
+  moving to the next county: from Ramsey on May 4, the photo covered less than 60% of 11 other counties. Days that reach
+  less than 90% of the county are no longer listed (at least 11 days remain for each of the 67 counties). The day that
+  opens first is now closer to mid-season: on Apr 7 the ponds in Pierce were still frozen white.
+- **Aerial photo:** white north of 49°N, where the service has no sharp photo. The coarse one shows there instead.
+- **Zooming** follows the wheel or trackpad on every frame (`js/wheel-zoom.js`) instead of in steps, and quick clicks on
+  + and − all count. Counties are drawn past the edges of the view, so zooming out no longer shows a cut-off map.
+- **Double click** zooms in and no longer drops the county. With a picture on, clicks inside the county being checked do
+  nothing; clicking another county adds it and goes there.
+- **FIT** fills the map with the county while a picture is on, clear of the toolbar, legend and minimap.
+- Also: water no longer blinks when switching 70 / 80 / 90%; the minimap frame hides when it is larger than the minimap;
+  the county name is no longer cut off on laptops; on phones the picture note moved from the legend to the toolbar.
+
+**Before public launch:** NASA GIBS is a third outside service next to USGS and Microsoft, with the same question for
+URD NFR-07 (it sees a visitor's IP address and the area viewed).
+
+Verification, same zoom session filmed twice on both versions: time with more than 2% of the map empty went from about
+11 s to 0 (satellite) and from 2–5 s to 0 (aerial, depending on what the browser had cached). 14/14 tests; 24 scripted
+checks in Chrome; main flows also in Safari's engine (WebKit 26.0) and Firefox 162; 60 frames per second while zooming at
+2× resolution; six window sizes; picker and all other pages pixel-identical to the previous commit. Not done: a real
+trackpad or touch screen, screen reader.
