@@ -37,7 +37,7 @@ window.HUB = {
   // county and need a real agronomic source — ND/SD state-level placeholders
   // below stand in until that list exists; flagged in the UI as examples.
   windows: [
-    { id: "default", label: "Default", code: "WDEF", from: "Mar 15", to: "Jun 30", days: 108, varies: false },
+    { id: "default", label: "Default", code: "WDEF", from: "Mar 15", to: "Jun 30", iso: ["03-15", "06-30"], days: 108, varies: false },
     { id: "corn", label: "Corn", code: "WCORN", varies: true,
       example: { ND: "Apr 25 – Jun 5", SD: "Apr 20 – Jun 10" } },
     { id: "soybean", label: "Soybean", code: "WSOY", varies: true,
@@ -50,6 +50,25 @@ window.HUB = {
     { p: 70, label: "≥ 70%", text: "Water in 70% or more of usable days.", ramseyKm2: 510.7, color: "#7eb6e8" },
     { p: 80, label: "≥ 80%", text: "Water in 80% or more of usable days.", ramseyKm2: 501.4, color: "#3680d4" },
     { p: 90, label: "≥ 90%", text: "Water in 90% or more of usable days.", ramseyKm2: 489.0, color: "#0e4092" }
+  ],
+
+  // Background maps under the water layer (Download page, results viewer). Add an
+  // entry and it appears in the toolbar. `zooms` is the range the service has tiles
+  // for; `dark` draws county lines in white; `byDate` takes its dates and tiles
+  // from js/imagery.js instead of a fixed address.
+  backgrounds: [
+    { id: "none", label: "None" },
+    { id: "aerial", label: "Aerial photo", dark: true, zooms: [0, 16],
+      url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+      credit: "Aerial photo: USDA, USGS The National Map",
+      note: "Aerial photo taken before 2025. It shows field edges and low spots, not this season’s water." },
+    { id: "satellite", label: "Satellite", dark: true, zooms: [9, 14], byDate: true,
+      credit: "Copernicus Sentinel data {year}, via Microsoft Planetary Computer",
+      note: "Sentinel-2 photo from the date shown, 10 m detail." },
+    { id: "topo", label: "Topo map", zooms: [0, 16],
+      url: "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
+      credit: "Map: USGS The National Map",
+      note: "Mapped lakes, marshes and roads. Helps tell a lake from a wet field." }
   ],
 
   // Version Update Notices — reverse chronological. The landing page "What's new"

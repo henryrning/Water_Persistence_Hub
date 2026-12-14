@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createLatestTask } = require('../js/latest-task.js');
+const Imagery = require('../js/imagery.js');
 function pending() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 
 test('selection change aborts and rejects a stale completion', async () => {
@@ -74,4 +75,32 @@ test('malformed queue is not silently overwritten', () => {
 });
 test('invalid input retains the form and moves focus to the field', () => {
   const f = formFixture({ invalid: true }); assert.equal(f.saved, undefined); assert.equal(f.focused, f.fields['f-name']);
+});
+
+// Background maps (QA/QC).
+const scene = (day, cloud, empty = 0) => ({ properties: { datetime: `${day}T17:30:00Z`, 'eo:cloud_cover': cloud, 's2:nodata_pixel_percentage': empty } });
+test('satellite days average their scenes, drop cloudy days and come out in date order', () => {
+  const days = Imagery.summarizeDays([scene('2025-06-01', 10), scene('2025-05-04', 0, 20), scene('2025-05-04', 30, 0), scene('2025-05-17', 100), scene('2025-05-19', 40), scene('2025-05-19', 100)]);
+  assert.deepEqual(days, [{ day: '2025-05-04', cloud: 15, missing: 10 }, { day: '2025-06-01', cloud: 10, missing: 0 }]);
+});
+test('the satellite photo that opens first is clear, then well covered, then mid-season', () => {
+  const best = days => Imagery.bestDay(days, '2025-03-15', '2025-06-30');
+  assert.equal(best([{ day: '2025-05-07', cloud: 40, missing: 0 }, { day: '2025-04-06', cloud: 1, missing: 0 }]), '2025-04-06');
+  assert.equal(best([{ day: '2025-05-07', cloud: 0, missing: 60 }, { day: '2025-05-20', cloud: 2, missing: 0 }]), '2025-05-20');
+  assert.equal(best([{ day: '2025-03-20', cloud: 0, missing: 0 }, { day: '2025-05-04', cloud: 0, missing: 0 }]), '2025-05-04');
+  assert.equal(best([]), null);
+});
+test('every preview is on the web map grid and complete, so it lines up with the backgrounds', () => {
+  const dir = path.join(__dirname, '../assets/previews'), { thresholds, items } = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  for (const [key, item] of Object.entries(items)) {
+    assert.equal(item.projection, 'EPSG:3857', `${key} was not made by the current tools/build_previews.py`);
+    for (const t of thresholds) assert(fs.existsSync(path.join(dir, `${key}_p${t}.png`)), `${key}_p${t}.png is missing`);
+  }
+});
+test('every background map has a credit and says what it can show', () => {
+  const context = {}; context.window = context;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/content.js'), 'utf8'), context);
+  const [none, ...maps] = context.HUB.backgrounds;
+  assert.equal(none.id, 'none'); assert(maps.length);
+  for (const m of maps) { assert(m.credit && m.note && m.zooms.length === 2, m.id); assert(m.byDate || /^https:.*\{z\}.*/.test(m.url), m.id); }
 });

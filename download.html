@@ -97,26 +97,44 @@
 
     <!-- Results-viewer toolbar: appears once at least one county is selected -->
     <div class="viewer-bar" id="viewer-bar" hidden style="right:76px">
-      <div class="viewer-group">
-        <span class="viewer-label">County</span>
-        <button type="button" class="viewer-step" id="county-prev" aria-label="Previous selected county">‹</button>
-        <strong id="viewer-county">—</strong>
-        <span class="viewer-sub" id="viewer-county-n"></span>
-        <button type="button" class="viewer-step" id="county-next" aria-label="Next selected county">›</button>
+      <div class="viewer-row">
+        <div class="viewer-group">
+          <span class="viewer-label">County</span>
+          <button type="button" class="viewer-step" id="county-prev" aria-label="Previous selected county">‹</button>
+          <strong id="viewer-county">—</strong>
+          <span class="viewer-sub" id="viewer-county-n"></span>
+          <button type="button" class="viewer-step" id="county-next" aria-label="Next selected county">›</button>
+        </div>
+        <div class="viewer-group">
+          <span class="viewer-label">Year</span>
+          <select class="viewer-select" id="viewer-year" aria-label="Preview year"></select>
+        </div>
+        <div class="viewer-group">
+          <span class="viewer-label" title="Water on at least this share of usable days">Water ≥</span>
+          <div class="viewer-seg" role="group" aria-label="Show pixels with water on at least this share of usable days" id="viewer-threshold">
+            <button type="button" data-p="70">70%</button>
+            <button type="button" data-p="80" aria-pressed="true">80%</button>
+            <button type="button" data-p="90">90%</button>
+          </div>
+        </div>
+        <span class="badge badge-warn viewer-preview-tag" title="The download always contains the full 0–100% percentage layer, not just this view.">Preview only</span>
       </div>
-      <div class="viewer-group">
-        <span class="viewer-label">Year</span>
-        <select class="viewer-select" id="viewer-year" aria-label="Preview year"></select>
-      </div>
-      <div class="viewer-group">
-        <span class="viewer-label" title="Water on at least this share of usable days">Water ≥</span>
-        <div class="viewer-seg" role="group" aria-label="Show pixels with water on at least this share of usable days" id="viewer-threshold">
-          <button type="button" data-p="70">70%</button>
-          <button type="button" data-p="80" aria-pressed="true">80%</button>
-          <button type="button" data-p="90">90%</button>
+      <!-- Background map + water layer on top of it, for checking the layer (QA/QC) -->
+      <div class="viewer-row viewer-row-bg">
+        <div class="viewer-group">
+          <span class="viewer-label">Background</span>
+          <div class="viewer-seg" role="group" aria-label="Background map" id="viewer-bg"></div>
+        </div>
+        <div class="viewer-group" id="viewer-day-group" hidden>
+          <label class="viewer-label" for="viewer-day">Date</label>
+          <select class="viewer-select" id="viewer-day"></select>
+        </div>
+        <div class="viewer-group" id="viewer-water-group" hidden>
+          <label class="viewer-check"><input type="checkbox" id="water-on" checked> Water</label>
+          <input class="viewer-range" type="range" id="water-opacity" min="10" max="100" step="5" aria-label="Water layer opacity">
         </div>
       </div>
-      <span class="badge badge-warn viewer-preview-tag" title="The download always contains the full 0–100% percentage layer, not just this view.">Preview only</span>
+      <p class="viewer-status" id="map-image-status" role="status" hidden></p>
     </div>
 
     <div class="map-card map-tools">
@@ -135,12 +153,12 @@
         <div class="legend-water-row"><i class="legend-water-ramp"></i><span>Water on ≥ <strong id="legend-t">80</strong>% of usable days</span></div>
         <p>Paler blue: only part of the area is water at preview scale (~<span id="legend-res">70</span> m).</p>
       </div>
+      <p class="legend-bg" id="legend-bg" hidden></p>
     </div>
     <div class="map-card map-mini" id="map-mini" hidden>
       <div class="map-mini-h">Change county</div>
       <div id="mini-map" aria-hidden="true"></div>
     </div>
-    <div class="map-card map-image-status" id="map-image-status" hidden></div>
   </section>
 </main>
 
@@ -176,6 +194,7 @@
 <script src="js/content.js"></script>
 <script src="js/site.js"></script>
 <script src="js/latest-task.js"></script>
+<script src="js/imagery.js"></script>
 <script src="js/download.js"></script>
 </body>
 </html>

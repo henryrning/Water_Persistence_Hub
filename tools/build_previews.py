@@ -14,6 +14,9 @@ or folders; existing manifest entries for other county-years are kept.
 A 3 m county raster is ~500 MB; the preview is ~1,000 px on its long side
 (~70 m per preview pixel, ~150-250 KB per PNG). It shows where water was, not
 3 m detail - that needs a tile service (see REFINEMENT.md).
+
+The PNGs are re-projected to the web map's projection (EPSG:3857), so they line
+up with the background maps. Do not save a preview straight from the UTM grid.
 """
 import argparse
 import json
@@ -23,14 +26,18 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
+from affine import Affine
 from PIL import Image
-from rasterio.warp import transform_bounds
+from rasterio.enums import Resampling
+from rasterio.transform import array_bounds
+from rasterio.warp import calculate_default_transform, reproject, transform_bounds
 from rasterio.windows import Window
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "previews"
 THRESHOLDS = (70, 80, 90)
 NODATA = 255
+MAP_CRS = "EPSG:3857"  # projection of the web map the previews are drawn on
 WATER_RGB = (16, 86, 196)  # same blue as the first Ramsey previews
 NAME = re.compile(r"^(\d{5})_(\d{4})\.tiff?$", re.I)
 
@@ -52,27 +59,49 @@ def block_fracs(src, f):
     return water, nod
 
 
+def to_map_grid(layers, transform, crs):
+    """Re-project block arrays from the raster's own grid to the web map's.
+
+    The map draws a preview as a rectangle with straight north-south edges. UTM
+    columns lean away from true north, so a preview that is only stretched to fit
+    puts water in the wrong place: 150 m off on average in Ramsey, 460 m at worst.
+
+    layers: [(array, value to use outside the raster), ...], all the same shape.
+    Returns the arrays on the map grid and their (west, south, east, north).
+    """
+    h, w = layers[0][0].shape
+    t, mw, mh = calculate_default_transform(crs, MAP_CRS, w, h, *array_bounds(h, w, transform))
+    out = []
+    for a, outside in layers:
+        dst = np.empty((mh, mw), np.float32)
+        reproject(a.astype(np.float32), dst, src_transform=transform, src_crs=crs, src_nodata=-1,
+                  dst_transform=t, dst_crs=MAP_CRS, dst_nodata=outside, resampling=Resampling.bilinear)
+        out.append(dst)
+    return out, transform_bounds(MAP_CRS, "EPSG:4326", *array_bounds(mh, mw, t))
+
+
+def save_preview(alpha, path):
+    """Water as one blue; alpha (0-1) is how much of the preview pixel is water."""
+    rgba = np.zeros(alpha.shape + (4,), np.uint8)
+    rgba[..., :3] = WATER_RGB
+    rgba[..., 3] = np.round(np.clip(alpha, 0, 1) * 255).astype(np.uint8)
+    rgba[rgba[..., 3] == 0] = 0
+    Image.fromarray(rgba, "RGBA").save(path, optimize=True)
+
+
 def build_one(path, max_px):
     fips, year = NAME.match(path.name).groups()
     with rasterio.open(path) as src:
         f = max(1, math.ceil(max(src.width, src.height) / max_px))
         water, nod = block_fracs(src, f)
-        # Bounds of the trimmed extent actually covered by whole blocks.
-        bh, bw = nod.shape
-        x0, y0 = src.transform * (0, 0)
-        x1, y1 = src.transform * (bw * f, bh * f)
-        w, s, e, n = transform_bounds(src.crs, "EPSG:4326", min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
-        res = src.res[0]
-    blank = nod > 0.5
-    for t in THRESHOLDS:
-        rgba = np.zeros(water[t].shape + (4,), np.uint8)
-        rgba[..., :3] = WATER_RGB
-        # Alpha by how much of the block is water; x2.2 keeps scattered ponds visible.
-        rgba[..., 3] = (np.clip(water[t] * 2.2, 0, 1) * 255).astype(np.uint8)
-        rgba[blank] = 0
-        Image.fromarray(rgba, "RGBA").save(OUT / f"{fips}_{year}_p{t}.png", optimize=True)
-    entry = {"bounds": [round(v, 6) for v in (w, s, e, n)], "preview_m": round(res * f), "source": path.name}
-    print(f"{fips}_{year}: {bw}x{bh} px, {round(res * f)} m per preview pixel")
+        blocks = src.transform * Affine.scale(f)
+        crs, res = src.crs, src.res[0]
+    (nod, *shares), bounds = to_map_grid([(nod, 1)] + [(water[t], 0) for t in THRESHOLDS], blocks, crs)
+    for t, share in zip(THRESHOLDS, shares):
+        # x2.2 keeps scattered ponds visible.
+        save_preview(np.where(nod > 0.5, 0, share * 2.2), OUT / f"{fips}_{year}_p{t}.png")
+    entry = {"bounds": [round(v, 6) for v in bounds], "projection": MAP_CRS, "preview_m": round(res * f), "source": path.name}
+    print(f"{fips}_{year}: {nod.shape[1]}x{nod.shape[0]} px, {round(res * f)} m per preview pixel")
     return f"{fips}_{year}", entry
 
 

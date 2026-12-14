@@ -106,7 +106,6 @@ body[data-page="home"] .hero-actions { margin-block: 28px 0; }
 .dl-summary { max-height: 56%; overflow-y: auto; overscroll-behavior: contain; }
 .map-error { position: absolute; inset: 24px; display: grid; place-content: center; max-width: 440px; margin-inline: auto; }
 .map-error h2 { font-size: 1.35rem; }
-.map-image-status { bottom: 132px; left: 16px; padding: 8px 12px; font-size: .8125rem; max-width: min(480px, calc(100% - 90px)); }
 
 /* Short desktop viewports (13" laptops): keep the summary and the primary
    action pinned in view by tightening the panel instead of scrolling the page. */
@@ -224,15 +223,17 @@ button, .btn, .nav-btn, .chip-btn, .doc-card, .news-item, .combo-list li,
 .map-legend { padding: 12px 16px; }
 .sample-card figcaption { padding: 16px 4px 4px; }
 
-/* Results viewer: one line on desktop. */
-.viewer-bar { flex-wrap: nowrap; gap: 20px; padding: 8px 16px; min-height: 52px; }
+/* Results viewer: one line on desktop, plus one for the background map. */
+.viewer-bar { display: block; padding: 8px 16px; }
+.viewer-row { display: flex; align-items: center; gap: 20px; min-height: 36px; }
 .viewer-group { min-width: 0; flex-shrink: 0; }
 .viewer-group:first-child { flex-shrink: 1; }
 #viewer-county { min-width: 0; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .viewer-preview-tag { margin-left: auto; flex-shrink: 0; }
-@media (max-width: 1180px) { .viewer-bar { flex-wrap: wrap; row-gap: 8px; } }
-/* Status sits under the toolbar, clear of the legend. */
-.map-image-status { top: 80px; bottom: auto; left: 16px; max-width: min(520px, calc(100% - 96px)); }
+@media (max-width: 1180px) { .viewer-row { flex-wrap: wrap; row-gap: 8px; } }
+@media (max-width: 900px) { .viewer-row { column-gap: 14px; } }
+/* Status is the toolbar's last line, so it never covers the map or the legend. */
+.viewer-status { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--line-2); font-size: .8125rem; line-height: 1.5; color: var(--ink-2); }
 
 /* Overflow guards. */
 .chip { max-width: 100%; }
@@ -308,4 +309,34 @@ body[data-page="about"] .contact-card { max-width: 760px; margin-inline: auto; }
   .dl-panel { overflow-y: auto; overscroll-behavior: contain; }
   .dl-steps { flex: none; overflow: visible; }
   .dl-summary { max-height: none; overflow: visible; box-shadow: none; }
+}
+
+/* Background maps under the water layer, for checking the layer (QA/QC). */
+.viewer-row-bg { flex-wrap: wrap; row-gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-2); }
+.viewer-row-bg .viewer-group { flex-wrap: wrap; }
+.viewer-check { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; font-weight: 600; color: var(--ink); cursor: pointer; }
+.viewer-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--navy-800); }
+.viewer-range { width: 110px; margin: 0; accent-color: var(--navy-800); cursor: pointer; }
+.legend-bg { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); max-width: 230px; line-height: 1.4; color: var(--ink-2); }
+/* Over a background the legend keeps only the water and the background note. */
+.bg-on .map-legend :is(h3, ul) { display: none; }
+.bg-on .legend-water { margin-top: 0; padding-top: 0; border-top: 0; }
+.bg-on .legend-water[hidden] + .legend-bg { margin-top: 0; padding-top: 0; border-top: 0; }
+.bg-dark .state-label { color: #fff; text-shadow: 0 0 4px rgba(12,28,53,.9); }
+/* Zoomed inside a county: counties ignore the mouse, and preview pixels show as
+   squares instead of a blur that could pass for a real pond edge. */
+#map.is-inside path.leaflet-interactive { pointer-events: none; }
+#map.is-inside .water-layer { image-rendering: pixelated; }
+.leaflet-container .leaflet-control-attribution:empty { display: none; }
+/* The map rests between whole zoom levels, which leaves hairline gaps between
+   tiles. Let neighbours overlap by half a pixel. */
+#map img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; mix-blend-mode: normal; }
+@media (max-width: 900px) { .viewer-row-bg .viewer-seg button { padding: 0 8px; } }
+/* Phones: the toolbar sits above the map instead of covering it. */
+@media (max-width: 780px) {
+  .dl-map-wrap { height: auto; display: flex; flex-direction: column; }
+  #map { position: relative; inset: auto; height: 320px; }
+  .viewer-bar { position: static; order: -1; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+  .map-tools { top: auto; bottom: 154px; }
+  .bg-on .map-legend { bottom: 24px; }
 }

@@ -22,7 +22,7 @@ development plan. Open `index.html` in a browser; no server or build step needed
 | File | Covers |
 |---|---|
 | `index.html` | Landing page — headline, fact strip, Ramsey sample map, explainer video slot, accuracy, what's new (LAND-01…11) |
-| `download.html` | Guided download: map + searchable list → year → window → cutoff → summary → ZIP job (DL-01…15) |
+| `download.html` | Guided download: map + searchable list → year → window → summary → ZIP job (DL-01…15). The map also checks the water layer against an aerial photo, a dated satellite photo or a topo map (QA/QC) |
 | `docs.html`, `docs-*.html` | Documentation: data formats, terms, version updates, cautions & accuracy (DOC-01…12) |
 | `about.html` | Funders, question form, separate data-problem report, beta feedback |
 | `request-access.html` | Access request with live eligible-domain check (AUTH-04, 06) |
@@ -34,7 +34,8 @@ development plan. Open `index.html` in a browser; no server or build step needed
 
 - Sign in with the **Demo AIP user** or **Demo administrator** buttons, or add
   `?demo=user` / `?demo=admin` to any URL. The session is kept in `localStorage`.
-- Example deep link: `download.html?counties=38071&year=2025&window=full&cutoff=80`.
+- Example deep link: `download.html?counties=38071&years=2025&window=default`.
+- Example QA/QC link (background, photo date, map position): add `&bg=satellite&date=2025-05-04&at=48.19,-98.82,13`.
 
 ## Structure
 
@@ -44,12 +45,15 @@ development plan. Open `index.html` in a browser; no server or build step needed
 - `js/site.js` — header, beta bar, footer, demo session, modal + clipboard helpers (→ Django `base.html`).
 - `js/content.js` — facts, cutoffs, notices, domains. In Django these become
   database records editable by the project team (DOC-10, NFR-09).
-- `js/download.js`, `js/admin.js`, `js/docs.js`, `js/forms.js`, `js/account.js` — page logic; `js/latest-task.js` — cancellable job runner.
+- `js/download.js`, `js/admin.js`, `js/docs.js`, `js/forms.js`, `js/account.js` — page logic; `js/latest-task.js` — cancellable job runner; `js/imagery.js` — dates and tiles for the satellite background.
 - `tools/check-refinement.cjs`, `tools/refinement.test.cjs` — structural checks and logic tests (`node tools/check-refinement.cjs && node --test tools/refinement.test.cjs`).
 - `review/` — pre-refactor backup and the Codex audit; `REFINEMENT.md` — what was kept and reverted.
 - `assets/` — Leaflet (self-hosted), county outlines, Ramsey previews.
 
 ## Rebuilding the data assets
+
+`tools/build_previews.py <fips>_<year>.tif …` turns 3 m percentage rasters into the map previews and lists them in
+`assets/previews/manifest.js`. `--max-px 4000` gives ~18 m detail instead of ~72 m (2–4 MB per image).
 
 `tools/prepare_assets.py` renders the previews from the real Ramsey GeoTIFFs and
 builds `counties.geojson`. It expects the extracted TIFs in `../_data/Ramsey_ND_2025/`

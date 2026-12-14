@@ -13,8 +13,11 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
+from affine import Affine
 from PIL import Image
 from rasterio.warp import transform_bounds
+
+from build_previews import save_preview, to_map_grid
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "frontend" / "assets"
@@ -101,6 +104,7 @@ def build_previews():
             bounds = transform_bounds(s.crs, "EPSG:4326", *s.bounds)
             meta = {"crs": str(s.crs), "res": s.res[0], "width": s.width, "height": s.height,
                     "dtype": s.dtypes[0], "nodata": int(s.nodata)}
+            grid, crs = s.transform, s.crs
         water = int((a == 1).sum())
         valid = int((a != 255).sum())
         stats[p] = {"water_px": water, "valid_px": valid,
@@ -111,13 +115,11 @@ def build_previews():
     nod = block_mean((masks[70] == 255).astype(np.float32), f) > 0.5
     frac = {p: block_mean((masks[p] == 1).astype(np.float32), f) for p in masks}
 
-    # Per-cutoff overlay: water in blue, alpha by fraction of water in the block.
+    # Per-cutoff overlay: water in blue, alpha by fraction of water in the block,
+    # on the web map's grid so it lines up with the background maps.
     for p in masks:
-        rgba = np.zeros(frac[p].shape + (4,), np.uint8)
-        rgba[..., 0], rgba[..., 1], rgba[..., 2] = 16, 86, 196
-        rgba[..., 3] = (np.clip(frac[p] * 2.2, 0, 1) * 255).astype(np.uint8)
-        rgba[nod] = 0
-        Image.fromarray(rgba, "RGBA").save(OUT / "previews" / f"38071_2025_p{p}.png", optimize=True)
+        (share,), _ = to_map_grid([(np.where(nod, 0, frac[p]), 0)], grid * Affine.scale(f), crs)
+        save_preview(share * 2.2, OUT / "previews" / f"38071_2025_p{p}.png")
 
     # Landing-page sample: field background + nested persistence classes.
     base = np.array([236, 231, 214], np.float32)

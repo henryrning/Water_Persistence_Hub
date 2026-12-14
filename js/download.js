@@ -30,6 +30,10 @@
     (q.get("state") || "").split(",").forEach(st => coveredIn(st).forEach(c => sel.counties.add(c.fips)));
     (q.get("years") || "").split(",").map(Number).filter(y => HUB.years.some(hy => hy.y === y && hy.status === "available")).forEach(y => sel.years.add(y));
     const w = q.get("window"); if (HUB.windows.some(x => x.id === w)) sel.window = w;
+    if (HUB.backgrounds.some(b => b.id === q.get("bg"))) viewer.bg = q.get("bg");
+    if (/^\d{4}-\d\d-\d\d$/.test(q.get("date"))) viewer.day = q.get("date");
+    const at = (q.get("at") || "").split(",").map(Number);
+    if (background().id !== "none" && at.length === 3 && at.every(Number.isFinite)) startAt = at;
   }
   function selectionQuery() {
     const q = new URLSearchParams();
@@ -38,7 +42,18 @@
     if (sel.window) q.set("window", sel.window);
     return q.toString();
   }
-  function writeUrl() { try { history.replaceState(null, "", "?" + selectionQuery()); } catch { /* Local file URLs may restrict history updates. */ } }
+  // With a background on, the address also holds the date and map position, so a
+  // link opens on the same spot. Kept out of selectionQuery(), which also feeds
+  // sign-in and the download history.
+  let startAt = null; // [lat, lng, zoom] from the address, used once on load
+  function viewQuery() {
+    const bg = background();
+    if (!map || bg.id === "none") return "";
+    const c = map.getCenter(), q = new URLSearchParams({ bg: bg.id });
+    if (bg.byDate && viewer.day) q.set("date", viewer.day);
+    return `&${q}&at=${c.lat.toFixed(5)},${c.lng.toFixed(5)},${+map.getZoom().toFixed(2)}`;
+  }
+  function writeUrl() { try { history.replaceState(null, "", "?" + selectionQuery() + viewQuery()); } catch { /* Local file URLs may restrict history updates. */ } }
 
   // ---------- Derived values ----------
   const isComplete = () => sel.counties.size && sel.years.size && sel.window;
@@ -75,22 +90,29 @@
   }
 
   // ---------- Map ----------
+  // Past PICK_ZOOM the view is inside a county. There the map is for looking, so
+  // counties stop reacting and a stray click cannot drop the one being checked.
+  const PICK_ZOOM = 11;
   let map = null, fullBounds;
   let layer = { setStyle() {}, eachLayer() {} };
   const layerByFips = new Map();
+  // The plain canvas until a county is picked, then the choice in the toolbar.
+  const background = () => HUB.backgrounds.find(b => sel.counties.size && b.id === viewer.bg) || HUB.backgrounds[0];
   const styleFor = p => {
-    const on = sel.counties.has(p.fips);
-    if (!p.years.length) return { color: "#cfd5de", weight: 0.8, fillColor: "url(#hatch)", fillOpacity: 1 };
+    const on = sel.counties.has(p.fips), bg = background(), plain = bg.id === "none";
+    const veil = plain ? 1 : 0.4; // over a background, other counties are only dimmed
+    if (!p.years.length) return { color: "#cfd5de", weight: 0.8, fillColor: "url(#hatch)", fillOpacity: veil };
     // Every selected county gets the same outline and light fill, so several
     // previews can sit side by side; the one in the toolbar is outlined heavier.
     if (on) {
       const current = sel.counties.size > 1 && p.fips === currentViewerFips();
-      return { color: "#13294b", weight: current ? 3.5 : 2, fillColor: "#13294b", fillOpacity: hasPreview(p.fips) ? 0.06 : 0.14 };
+      return { color: bg.dark ? "#fff" : "#13294b", weight: current ? 3.5 : 2, fillColor: "#13294b", fillOpacity: !plain ? 0 : hasPreview(p.fips) ? 0.06 : 0.14 };
     }
-    return { color: "#7eb6e8", weight: 0.9, fillColor: "#cfe2f7", fillOpacity: 1 };
+    return { color: "#7eb6e8", weight: 0.9, fillColor: "#cfe2f7", fillOpacity: veil };
   };
   if (window.L) {
-  map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 11 });
+  map = L.map("map", { zoomControl: false, attributionControl: false, zoomSnap: 0.25, minZoom: 5, maxZoom: 16 });
+  L.control.attribution({ prefix: false }).addTo(map); // credits the background in use
   layer = L.geoJSON(COUNTIES, {
     style: f => styleFor(f.properties),
     onEachFeature: (f, lyr) => {
@@ -120,6 +142,14 @@
   // State labels
   [["NORTH DAKOTA", [47.45, -100.4]], ["SOUTH DAKOTA", [44.4, -100.3]]].forEach(([t, ll]) =>
     L.marker(ll, { interactive: false, icon: L.divIcon({ className: "", html: `<div class="state-label" style="transform:translate(-50%,-50%)">${t}</div>` }) }).addTo(map));
+
+  map.on("zoomend", () => {
+    if (viewedFips) renderStatus();
+    const el = map.getContainer(), inside = map.getZoom() > PICK_ZOOM;
+    if (inside === el.classList.contains("is-inside")) return;
+    el.classList.toggle("is-inside", inside);
+    layer.eachLayer(l => l.closeTooltip()); layer.setStyle(f => styleFor(f.properties));
+  });
 
   document.getElementById("zoom-in").onclick = () => map.zoomIn();
   document.getElementById("zoom-out").onclick = () => map.zoomOut();
@@ -153,7 +183,7 @@
   const viewerBar = document.getElementById("viewer-bar");
   const imageStatus = document.getElementById("map-image-status");
   const legendWater = document.getElementById("legend-water");
-  const viewer = { idx: 0, year: null, threshold: 80, want: null };
+  const viewer = { idx: 0, year: null, threshold: 80, want: null, bg: "none", day: null, water: true, opacity: 0.65 };
   function currentViewerFips() { const l = selectedList(); return l[viewer.idx]?.fips; }
 
   // D13: when the selection changes the map fits all selected counties; the
@@ -161,14 +191,15 @@
   // clears the toolbar (taller when it wraps) and the minimap on the right.
   let viewedFips = null;
   function fitTo(bounds, pad) {
-    const top = viewerBar.offsetHeight + 32, right = miniCard.hidden ? 24 : miniCard.offsetWidth + 32;
-    map.fitBounds(bounds.pad(pad), { paddingTopLeft: [24, top], paddingBottomRight: [right, 24], maxZoom: 11 });
+    const over = getComputedStyle(viewerBar).position === "absolute"; // on phones it sits above the map
+    const top = (over ? viewerBar.offsetHeight : 0) + 32, right = miniCard.hidden ? 24 : miniCard.offsetWidth + 32;
+    map.fitBounds(bounds.pad(over ? pad : pad / 3), { paddingTopLeft: [24, top], paddingBottomRight: [right, 24], maxZoom: 11 });
   }
-  function focusCounty(fips) { const lyr = layerByFips.get(fips); if (lyr) fitTo(lyr.getBounds(), 0.7); }
+  function focusCounty(fips) { const lyr = layerByFips.get(fips); if (lyr) fitTo(lyr.getBounds(), 0.6); }
   function fitSelection() {
     const b = L.latLngBounds([]);
     sel.counties.forEach(f => { const l = layerByFips.get(f); if (l) b.extend(l.getBounds()); });
-    if (b.isValid()) fitTo(b, sel.counties.size === 1 ? 0.7 : 0.25);
+    if (b.isValid()) fitTo(b, sel.counties.size === 1 ? 0.6 : 0.25);
   }
 
   // Corner minimap (sketch, part 3): the selected counties plus a ring of
@@ -218,7 +249,7 @@
     viewerBar.hidden = list.length === 0;
     if (!list.length) {
       overlays.forEach(o => map.removeLayer(o)); overlays.clear();
-      imageStatus.hidden = true; legendWater.hidden = true; renderMini(false);
+      imageStatus.hidden = true; legendWater.hidden = true; renderMini(false); renderBackground();
       if (selKey && map) map.fitBounds(fullBounds, { padding: [30, 30] });
       viewedFips = null; selKey = "";
       return;
@@ -231,7 +262,11 @@
     const moved = c.fips !== viewedFips, sig = list.map(x => x.fips).join();
     viewedFips = c.fips;
     renderMini(true);
-    if (map && sig !== selKey) { selKey = sig; fitSelection(); }
+    if (map && sig !== selKey) {
+      selKey = sig;
+      if (startAt) map.setView(startAt.slice(0, 2), startAt[2], { animate: false }); else fitSelection();
+      startAt = null;
+    }
     else if (map && moved) focusCounty(c.fips);
 
     document.getElementById("viewer-county").textContent = `${c.name} County, ${c.state}`;
@@ -251,7 +286,7 @@
     overlays.forEach((o, k) => { if (!want.has(k)) { map.removeLayer(o); overlays.delete(k); } });
     want.forEach((pv, k) => {
       if (overlays.has(k)) return;
-      const o = L.imageOverlay(pv.src(viewer.threshold), pv.bounds, { interactive: false });
+      const o = L.imageOverlay(pv.src(viewer.threshold), pv.bounds, { interactive: false, className: "water-layer" });
       o.on("error", () => { failed.add(k); renderStatus(); });
       overlays.set(k, o.addTo(map));
     });
@@ -260,10 +295,12 @@
       document.getElementById("legend-t").textContent = viewer.threshold;
       document.getElementById("legend-res").textContent = [...want.values()][0].res;
     }
+    renderBackground();
     renderStatus();
     layer.setStyle(f => styleFor(f.properties));
   }
-  // Names the selected counties that have no preview for the year shown.
+  // Names the selected counties that have no preview for the year shown, and
+  // says when a background could not be shown.
   function renderStatus() {
     const list = selectedList();
     const missing = map ? list.filter(c => !previewFor(c.fips, viewer.year)) : [];
@@ -274,8 +311,93 @@
         : missing.length === 1 ? `${missing[0].name} County` : missing.map(c => c.name).join(", ") + " counties";
       text = `Preview not available yet for ${who}, ${viewer.year}. Your download will still include the full data.`;
     }
-    imageStatus.hidden = !text; imageStatus.textContent = text;
+    const tooFar = bgLayer && Math.round(map.getZoom()) < bgLayer.options.minZoom;
+    text = [text, bgProblem || (tooFar ? "Zoom in to see the satellite photo." : "")].filter(Boolean).join(" ");
+    imageStatus.hidden = !text;
+    if (imageStatus.textContent !== text) imageStatus.textContent = text; // announce changes only
   }
+
+  // ---------- Background maps ----------
+  // Real imagery under the water layer, so the layer can be checked against it.
+  // The choices are HUB.backgrounds; satellite dates come from js/imagery.js.
+  const mapWrap = document.querySelector(".dl-map-wrap");
+  const bgButtons = document.getElementById("viewer-bg");
+  const daySelect = document.getElementById("viewer-day");
+  const waterOn = document.getElementById("water-on"), waterRange = document.getElementById("water-opacity");
+  const legendBg = document.getElementById("legend-bg");
+  bgButtons.innerHTML = HUB.backgrounds.map(b => `<button type="button" data-bg="${b.id}">${b.label}</button>`).join("");
+  waterRange.value = viewer.opacity * 100;
+
+  let bgLayer = null, bgKey = "none", bgProblem = "";
+  const daysAt = new Map(); // `${fips}_${year}` -> days with a usable satellite photo
+  const placeKey = () => `${currentViewerFips()}_${viewer.year}`;
+  const wantedKey = bg => bg.byDate ? `${bg.id} ${placeKey()} ${viewer.day}` : bg.id;
+
+  function drawBackground(bg, url) {
+    if (bgLayer) map.removeLayer(bgLayer);
+    bgLayer = null;
+    if (!url) return;
+    let drawn = 0;
+    // One zoom further out than the service's first tiles is still fine (they are
+    // drawn at half size); beyond that it would take hundreds of them.
+    const [first, last] = bg.zooms;
+    bgLayer = L.tileLayer(url, { minZoom: Math.max(0, first - 1), minNativeZoom: first, maxNativeZoom: last, maxZoom: map.getMaxZoom(), attribution: bg.credit.replace("{year}", viewer.year) })
+      .on("tileload", () => { drawn += 1; })
+      .on("load", () => {
+        bgProblem = drawn ? "" : `The ${bg.label.toLowerCase()} background did not load. Click it again to retry, or pick another.`;
+        renderStatus();
+      })
+      .addTo(map);
+  }
+  // Finding a photo takes a second or two. If the reviewer has moved on to another
+  // county, date or background by then, the late answer is dropped.
+  const satellite = createLatestTask(({ phase, value }) => {
+    if (phase === "busy" && !daysAt.has(placeKey())) { daySelect.innerHTML = "<option>Loading…</option>"; daySelect.disabled = true; }
+    if (phase === "error") {
+      if (!daysAt.has(placeKey())) daySelect.innerHTML = "<option>—</option>";
+      drawBackground();
+      bgProblem = "Satellite photos could not be loaded. Click “Satellite” again to retry, or pick another background.";
+      renderStatus();
+    }
+    if (phase !== "ready") return;
+    const bg = background(), days = daysAt.get(placeKey());
+    viewer.day = value.day; bgKey = wantedKey(bg);
+    daySelect.disabled = !days.length;
+    daySelect.innerHTML = days.map(d => `<option value="${d.day}" ${d.day === value.day ? "selected" : ""}>${HUB.formatDate(d.day).split(",")[0]} · ${d.cloud}% cloud</option>`).join("") || "<option>None</option>";
+    drawBackground(bg, value.url);
+    if (!days.length) bgProblem = `No satellite photo of this county is clear enough in the ${viewer.year} planting window.`;
+    renderStatus(); writeUrl();
+  });
+  function renderBackground() {
+    const bg = background(), plain = bg.id === "none";
+    bgButtons.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.bg === bg.id));
+    document.getElementById("viewer-day-group").hidden = !bg.byDate;
+    document.getElementById("viewer-water-group").hidden = plain;
+    mapWrap.classList.toggle("bg-on", !plain); mapWrap.classList.toggle("bg-dark", !!bg.dark);
+    legendBg.hidden = plain; legendBg.textContent = bg.note || "";
+    overlays.forEach(o => o.setOpacity(plain ? 1 : viewer.water ? viewer.opacity : 0));
+    if (!map || bgKey === wantedKey(bg)) return;
+    bgKey = wantedKey(bg); bgProblem = "";
+    satellite.cancel();
+    if (!bg.byDate) { drawBackground(bg, bg.url); return; }
+    const place = placeKey(), b = layerByFips.get(currentViewerFips()).getBounds();
+    const [from, to] = HUB.windows.find(w => w.id === "default").iso.map(d => `${viewer.year}-${d}`);
+    satellite.run(async signal => {
+      if (!daysAt.has(place)) daysAt.set(place, await Imagery.findDays([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], from, to, signal));
+      const days = daysAt.get(place);
+      const day = days.some(d => d.day === viewer.day) ? viewer.day : Imagery.bestDay(days, from, to);
+      return { day, url: day && await Imagery.dayTiles(day, signal) };
+    });
+  }
+  bgButtons.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (bgProblem) bgKey = ""; // clicking again retries
+    viewer.bg = b.dataset.bg; renderViewer(); writeUrl();
+  });
+  daySelect.onchange = () => { viewer.day = daySelect.value; renderBackground(); };
+  waterOn.onchange = () => { viewer.water = waterOn.checked; renderBackground(); };
+  waterRange.oninput = () => { viewer.opacity = waterRange.value / 100; viewer.water = waterOn.checked = true; renderBackground(); };
+
   document.getElementById("county-prev").onclick = () => { viewer.idx = (viewer.idx - 1 + selectedList().length) % selectedList().length; renderViewer(); };
   document.getElementById("county-next").onclick = () => { viewer.idx = (viewer.idx + 1) % selectedList().length; renderViewer(); };
   document.getElementById("viewer-year").onchange = e => { viewer.year = +e.target.value; renderViewer(); };
@@ -579,7 +701,7 @@
   };
 
   document.getElementById("share-btn").onclick = () => {
-    const url = new URL(location.href); url.search = selectionQuery();
+    const url = new URL(location.href); url.search = selectionQuery() + viewQuery();
     copyText(url.href, "Selection link copied.");
   };
   // Scripted access (API): marked "coming soon" and disabled (H13) — no handler needed.
@@ -590,7 +712,8 @@
     if (sel.years.size === 0) sel.years.add(2025);
     if (!sel.window) sel.window = "default";
     document.getElementById("map-hint").hidden = true;
-    setTimeout(() => document.getElementById("zoom-fit")?.click(), 50);
+    if (!startAt) setTimeout(() => document.getElementById("zoom-fit")?.click(), 50);
   }
   render();
+  if (map) map.on("moveend", () => { if (background().id !== "none") writeUrl(); });
 })();

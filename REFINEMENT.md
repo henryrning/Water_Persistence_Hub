@@ -201,3 +201,26 @@ row while a preview shows; a corner "Change county" minimap (selection + neighbo
 hidden under 900px) switches or adds counties. Clicking the viewed county on the main
 map no longer removes it. Fixed: county search list could not reopen after Esc or
 after picking a result; "preview not available" message kept the previous county's name.
+
+2026-12-13 — Background maps for QA/QC (Zhangliang, week of Dec 6). With a county selected, the Download map can
+show the water layer over an aerial photo (USGS), a Sentinel-2 photo from a chosen day in the planting window (10 m),
+or a topo map (USGS). Water can be switched off or faded. Zoom now goes to 16; past 11 the counties ignore clicks, so
+a stray click cannot drop the county being checked. The address holds background, date and position, so "Copy link"
+opens on the same spot. "None" is the default and the county picker is unchanged.
+
+- **Fixed: previews were in the wrong place.** They were cut on the raster's UTM grid and stretched into a lat/lon box,
+  which put Ramsey's water 150 m off on average and 460 m at worst. `build_previews.py` and `prepare_assets.py` now
+  re-project to EPSG:3857. The three Ramsey PNGs were converted from the old ones (grid: UTM 14N, upper left
+  485130, 5376966, 72 m). Check: overlap (IoU) of the 80% view with Sentinel-2's own water class on May 4, May 9 and
+  Jun 1, 2025 went from 0.61 to 0.77, and the best fit is now at zero shift.
+- **To add a background**: one entry in `HUB.backgrounds` (`js/content.js`). **To add a county or year**: run
+  `tools/build_previews.py`.
+- **Limits.** Ramsey 2025 is still the only layer, at ~72 m, which is too coarse to check single ponds; 3 m needs a
+  tile service (see the team's hosting evaluation). County lines are simplified (up to ~1.1 km off in Ramsey), so do not judge
+  edges by them. The aerial photo was last refreshed in June 2024, so it cannot show 2025 water.
+- **Before public launch.** Backgrounds load straight from USGS and Microsoft (Planetary Computer, free, no
+  guarantee), so those services see a visitor's IP address and the area viewed. Check against URD NFR-07.
+
+Verification: 11/11 tests; 25 scripted browser checks (switching, stray clicks, links, services down); screenshots at
+six sizes; picker, Home, Data formats, About and Admin pixel-identical to the previous commit. Not done: Safari,
+Firefox, screen reader.
